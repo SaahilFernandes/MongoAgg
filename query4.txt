@@ -1,0 +1,346 @@
+// Switch to your database (e.g., 'libraryDB')
+// use libraryDB;
+
+// --- Data Insertion ---
+
+// Insert data into the 'books' collection
+db.books.insertMany([
+  { "_id": "Book1", "title": "The Alchemist", "author": "Paulo Coelho", "genre": "Fiction", "publishedYear": 1988 },
+  { "_id": "Book2", "title": "Clean Code", "author": "Robert C. Martin", "genre": "Programming", "publishedYear": 2008 },
+  { "_id": "Book3", "title": "1984", "author": "George Orwell", "genre": "Dystopian", "publishedYear": 1949 },
+  { "_id": "Book4", "title": "Atomic Habits", "author": "James Clear", "genre": "Self-help", "publishedYear": 2018 },
+  { "_id": "Book5", "title": "The Pragmatic Programmer", "author": "Andy Hunt", "genre": "Programming", "publishedYear": 1999 }
+]);
+
+// Insert data into the 'borrowers' collection
+db.borrowers.insertMany([
+  { "_id": "User1", "name": "Alice", "email": "alice@example.com", "membershipDate": ISODate("2023-01-15") },
+  { "_id": "User2", "name": "Bob", "email": "bob@example.com", "membershipDate": ISODate("2023-02-01") },
+  { "_id": "User3", "name": "Charlie", "email": "charlie@example.com", "membershipDate": ISODate("2023-03-05") },
+  { "_id": "User4", "name": "David", "email": "david@example.com", "membershipDate": ISODate("2023-04-12") }
+]);
+
+// Insert data into the 'loans' collection
+db.loans.insertMany([
+  { "_id": "Loan1", "bookId": "Book1", "borrowerId": "User1", "loanDate": ISODate("2023-05-01"), "returnDate": ISODate("2023-05-15"), "status": "Returned" },
+  { "_id": "Loan2", "bookId": "Book1", "borrowerId": "User2", "loanDate": ISODate("2023-05-20"), "returnDate": null, "status": "Borrowed" },
+  { "_id": "Loan3", "bookId": "Book2", "borrowerId": "User2", "loanDate": ISODate("2023-04-01"), "returnDate": ISODate("2023-04-25"), "status": "Returned" },
+  { "_id": "Loan4", "bookId": "Book2", "borrowerId": "User3", "loanDate": ISODate("2023-05-01"), "returnDate": null, "status": "Borrowed" },
+  { "_id": "Loan5", "bookId": "Book3", "borrowerId": "User1", "loanDate": ISODate("2023-05-01"), "returnDate": ISODate("2023-05-10"), "status": "Returned" },
+  { "_id": "Loan6", "bookId": "Book4", "borrowerId": "User1", "loanDate": ISODate("2023-05-15"), "returnDate": ISODate("2023-05-25"), "status": "Returned" },
+  { "_id": "Loan7", "bookId": "Book5", "borrowerId": "User2", "loanDate": ISODate("2023-06-01"), "returnDate": null, "status": "Borrowed" },
+  { "_id": "Loan8", "bookId": "Book3", "borrowerId": "User4", "loanDate": ISODate("2023-06-10"), "returnDate": null, "status": "Borrowed" },
+  { "_id": "Loan9", "bookId": "Book2", "borrowerId": "User1", "loanDate": ISODate("2023-07-01"), "returnDate": null, "status": "Borrowed" }
+]);
+
+
+// --- Aggregation Queries ---
+
+// Task 1: List of books borrowed by each borrower
+db.borrowers.aggregate([
+  {
+    $lookup: {
+      from: "loans",
+      localField: "_id",
+      foreignField: "borrowerId",
+      as: "borrowed"
+    }
+  },
+  {
+    $lookup: {
+      from: "books",
+      localField: "borrowed.bookId",
+      foreignField: "_id",
+      as: "borrowedBookDetails"
+    }
+  },
+  {
+    $project: {
+      name: 1,
+      borrowedBooks: "$borrowedBookDetails.title",
+      _id: 0
+    }
+  }
+]);
+
+// Task 2: Top 3 most borrowed books
+db.loans.aggregate([
+  {
+    $group: {
+      _id: "$bookId",
+      borrowCount: { $sum: 1 }
+    }
+  },
+  {
+    $sort: { borrowCount: -1 }
+  },
+  {
+    $limit: 3
+  },
+  {
+    $lookup: {
+      from: "books",
+      localField: "_id",
+      foreignField: "_id",
+      as: "bookDetails"
+    }
+  },
+  {
+    $project: {
+      _id: 0,
+      title: { $arrayElemAt: ["$bookDetails.title", 0] },
+      borrowCount: 1
+    }
+  }
+]);
+
+// Task 3: Borrower's loan history with book details (borrowerId = User1)
+db.loans.aggregate([
+  {
+    $match: { borrowerId: "User1" }
+  },
+  {
+    $lookup: {
+      from: "books",
+      localField: "bookId",
+      foreignField: "_id",
+      as: "bookDetails"
+    }
+  },
+  {
+    $unwind: "$bookDetails"
+  },
+  {
+    $project: {
+      _id: 0,
+      bookTitle: "$bookDetails.title",
+      loanDate: 1,
+      returnDate: 1,
+      status: 1
+    }
+  }
+]);
+
+// Task 4: Borrowers who have borrowed more than 2 books
+db.loans.aggregate([
+  {
+    $group: {
+      _id: "$borrowerId",
+      numberOfBooksBorrowed: { $sum: 1 }
+    }
+  },
+  {
+    $match: {
+      numberOfBooksBorrowed: { $gt: 2 }
+    }
+  },
+  {
+    $lookup: {
+      from: "borrowers",
+      localField: "_id",
+      foreignField: "_id",
+      as: "borrowerInfo"
+    }
+  },
+  {
+    $project: {
+      _id: 0,
+      borrowerName: { $arrayElemAt: ["$borrowerInfo.name", 0] },
+      numberOfBooksBorrowed: 1
+    }
+  }
+]);
+
+// Task 5: Full report of all loans (with borrower name and book title)
+db.loans.aggregate([
+  {
+    $lookup: {
+      from: "books",
+      localField: "bookId",
+      foreignField: "_id",
+      as: "bookInfo"
+    }
+  },
+  {
+    $lookup: {
+      from: "borrowers",
+      localField: "borrowerId",
+      foreignField: "_id",
+      as: "borrowerInfo"
+    }
+  },
+  {
+    $unwind: "$bookInfo"
+  },
+  {
+    $unwind: "$borrowerInfo"
+  },
+  {
+    $project: {
+      _id: 0,
+      loanId: "$_id",
+      borrowerName: "$borrowerInfo.name",
+      bookTitle: "$bookInfo.title",
+      loanDate: 1,
+      status: 1
+    }
+  }
+]);
+
+// Task 6: Genre-wise count of borrowed books
+db.loans.aggregate([
+  {
+    $lookup: {
+      from: "books",
+      localField: "bookId",
+      foreignField: "_id",
+      as: "bookDetails"
+    }
+  },
+  {
+    $unwind: "$bookDetails"
+  },
+  {
+    $group: {
+      _id: "$bookDetails.genre",
+      count: { $sum: 1 }
+    }
+  }
+]);
+
+// Task 7: Current borrowed books (status = "Borrowed") with borrower and book title
+db.loans.aggregate([
+  {
+    $match: { status: "Borrowed" }
+  },
+  {
+    $lookup: {
+      from: "books",
+      localField: "bookId",
+      foreignField: "_id",
+      as: "bookInfo"
+    }
+  },
+  {
+    $lookup: {
+      from: "borrowers",
+      localField: "borrowerId",
+      foreignField: "_id",
+      as: "borrowerInfo"
+    }
+  },
+  {
+    $unwind: "$bookInfo"
+  },
+  {
+    $unwind: "$borrowerInfo"
+  },
+  {
+    $project: {
+      _id: 0,
+      bookTitle: "$bookInfo.title",
+      borrowerName: "$borrowerInfo.name",
+      loanDate: 1
+    }
+  }
+]);
+
+// Task 8: Number of returned books per borrower
+db.loans.aggregate([
+  {
+    $match: { status: "Returned" }
+  },
+  {
+    $group: {
+      _id: "$borrowerId",
+      returnedCount: { $sum: 1 }
+    }
+  },
+  {
+    $lookup: {
+        from: "borrowers",
+        localField: "_id",
+        foreignField: "_id",
+        as: "borrower"
+    }
+  },
+  {
+      $project: {
+          _id: 0,
+          borrowerName: { $arrayElemAt: ["$borrower.name", 0] },
+          returnedCount: 1
+      }
+  }
+]);
+
+// Task 9: Borrowers who borrowed multiple genres
+db.loans.aggregate([
+  {
+    $lookup: {
+      from: "books",
+      localField: "bookId",
+      foreignField: "_id",
+      as: "bookDetails"
+    }
+  },
+  {
+    $unwind: "$bookDetails"
+  },
+  {
+    $group: {
+      _id: "$borrowerId",
+      genresBorrowed: { $addToSet: "$bookDetails.genre" }
+    }
+  },
+  {
+    $match: {
+      "genresBorrowed.1": { $exists: true } // Check if the genres array has at least 2 elements
+    }
+  },
+  {
+      $lookup: {
+          from: "borrowers",
+          localField: "_id",
+          foreignField: "_id",
+          as: "borrowerInfo"
+      }
+  },
+  {
+      $project: {
+          _id: 0,
+          borrowerName: {$arrayElemAt: ["$borrowerInfo.name", 0]},
+          genresBorrowed: 1
+      }
+  }
+]);
+
+// Task 10: List borrowers with total borrow count and names
+db.loans.aggregate([
+  {
+    $group: {
+      _id: "$borrowerId",
+      totalBorrows: { $sum: 1 }
+    }
+  },
+  {
+    $lookup: {
+      from: "borrowers",
+      localField: "_id",
+      foreignField: "_id",
+      as: "borrowerDetails"
+    }
+  },
+  {
+    $unwind: "$borrowerDetails"
+  },
+  {
+    $project: {
+      _id: 0,
+      borrowerName: "$borrowerDetails.name",
+      totalBorrows: 1
+    }
+  },
+  {
+      $sort: {totalBorrows: -1}
+  }
+]);
